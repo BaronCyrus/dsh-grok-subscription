@@ -5,7 +5,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readGrokAuthSession } from '../src/auth-file.js'
-import { GROK_OIDC_CLIENT_ID, XAI_OAUTH_ISSUER } from '../src/constants.js'
+import {
+  CREDENTIALS_IO_TIMEOUT_MS,
+  GROK_OIDC_CLIENT_ID,
+  LOGIN_HANDLER_TIMEOUT_MS,
+  LOGIN_START_TIMEOUT_MS,
+  XAI_OAUTH_ISSUER,
+} from '../src/constants.js'
 import { createRpcHandler } from '../src/rpc.js'
 import { createSessionService, openExternal } from '../src/session.js'
 
@@ -165,6 +171,75 @@ test('a denied device code does not write a session', async () => {
   } finally {
     cleanup()
   }
+})
+
+test('sign-in start ends before the RPC ceiling, status read included', () => {
+  assert.ok(
+    LOGIN_START_TIMEOUT_MS + CREDENTIALS_IO_TIMEOUT_MS < LOGIN_HANDLER_TIMEOUT_MS,
+    'a hung auth.x.ai must surface as its own error, not as the RPC timing out',
+  )
+})
+
+function signedOutService(extra = {}) {
+  return createSessionService({
+    readAuth: () => ({ session: undefined, reason: 'no-session' }),
+    loadCatalog: async () => ({ models: [], source: 'live' }),
+    fetchBillingUsage: async () => ({ status: 'unavailable', reason: 'test' }),
+    ...extra,
+  })
+}
+
+// Issue #2: from a network where auth.x.ai silently drops packets, discovery
+// and the device-code request each waited out their own timeout and the panel
+// only ever saw `RPC "login/cli" timed out after 20000ms`.
+test('a hung auth.x.ai fails sign-in with its own cause inside the RPC ceiling', async () => {
+  const urls = []
+  const hang = (url, init) => new Promise((_, reject) => {
+    urls.push(url)
+    init.signal.addEventListener('abort', () => reject(init.signal.reason))
+  })
+  const service = signedOutService({ fetch: hang, loginStartTimeoutMs: 40 })
+  const handler = createRpcHandler(service, { timeoutMs: 1000, loginTimeoutMs: 1000 })
+  const started = Date.now()
+  const result = await handler('login/cli', {}, undefined)
+  assert.ok(Date.now() - started < 900, 'sign-in must not wait for the RPC ceiling')
+  assert.equal(result.ok, true)
+  assert.equal(result.value.ok, false)
+  assert.equal(result.value.errorCode, 'network')
+  assert.equal(result.value.error, 'Cannot reach auth.x.ai (timed out)')
+  assert.equal(result.value.account.signedIn, false)
+  assert.deepEqual(urls, ['https://auth.x.ai/.well-known/openid-configuration'])
+})
+
+test('a refused connection stops at discovery and opens no browser', async () => {
+  const urls = []
+  const opened = []
+  const service = signedOutService()
+  const result = await service.login({
+    fetch: async url => {
+      urls.push(url)
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7890'), { code: 'ECONNREFUSED' }),
+      })
+    },
+    openUrl: url => { opened.push(url) },
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.errorCode, 'network')
+  assert.equal(result.error, 'Cannot reach auth.x.ai (connection refused)')
+  assert.equal(urls.length, 1)
+  assert.deepEqual(opened, [])
+})
+
+test('an OAuth refusal is not reported as a network problem', async () => {
+  const service = signedOutService({ oauthEndpoints: ENDPOINTS })
+  const result = await service.login({
+    fetch: async () => jsonResponse(400, { error: 'invalid_client' }),
+    openUrl: () => {},
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.error, /invalid_client/)
+  assert.equal(result.errorCode, undefined)
 })
 
 test('login endpoints get their own RPC ceiling', async () => {

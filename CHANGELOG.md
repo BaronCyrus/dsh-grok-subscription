@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.8 — 2026-10-12
+
+- Fix **sign-in reporting only `Grok subscription RPC "login/cli" timed out after 20000ms`** when DSH cannot reach `auth.x.ai`. Starting sign-in makes two requests in a row, OIDC discovery and then the device-code request, and each had its own 20s timeout under a 20s RPC ceiling. On a network that silently drops the connection, undici gave up on each TCP connect after about 10s; discovery then fell back to the same host, and the RPC ceiling won the race at 20s, so the real cause never reached the panel. Fixes #2.
+- Both requests now share one 15s deadline, which ends before the RPC ceiling even with the status read that follows. A request that gets no HTTP answer is reported as `Cannot reach auth.x.ai (…)`, naming the kind of failure (connection timed out, connection refused, DNS lookup failed, TLS certificate rejected, timed out) without echoing an address or proxy URL. Discovery no longer falls back to the same unreachable host; a bad or mismatched discovery document still falls back to the documented endpoints.
+- When sign-in cannot reach `auth.x.ai`, Settings explains the usual cause under the error: DSH does not read the macOS or Windows system proxy setting, so a browser that opens x.ai does not mean DSH can. Set `https_proxy=http://127.0.0.1:<port>` (an HTTP or mixed port; `socks5://` is not supported) in `~/.dsh/.env` — `%USERPROFILE%\.dsh\.env` on Windows — and restart DSH completely, or use the proxy app's TUN mode. Both guides have a matching troubleshooting row. The unused "no sign-in link" warning path left over from the CLI-based sign-in is removed.
+- No model-routing, image-input, quota, or dependency changes. Update the plugin and fully restart DSH.
+
 ## 2.0.7 — 2026-10-09
 
 - Give the installed plugin card a localized display name: **Grok Subscription** in English and **Grok 订阅** in Simplified Chinese. Export and ship package-level `locale/en.json` and `locale/zh-CN.json` with `meta.title` and `meta.description`, the same metadata contract used by DSH. The npm package name remains `dsh-grok-subscription`.

@@ -3,6 +3,7 @@ import {
   CREDENTIAL_REF_NAME,
   CREDENTIALS_IO_TIMEOUT_MS,
   GROK_OIDC_CLIENT_ID,
+  LOGIN_START_TIMEOUT_MS,
   STORE_TOKEN_TIMEOUT_MS,
   TOKEN_EXPIRY_SKEW_MS,
   XAI_OAUTH_ISSUER,
@@ -17,6 +18,7 @@ import {
   isXaiHttpsUrl,
   refreshOauthToken,
   requestDeviceAuthorization,
+  timeoutSignal,
 } from './oauth.js'
 
 /**
@@ -165,6 +167,7 @@ export function createSessionService({
   authPath,
   env,
   oauthEndpoints,
+  loginStartTimeoutMs = LOGIN_START_TIMEOUT_MS,
   now = () => Date.now(),
 } = {}) {
   const renew = renewSession ?? (() => defaultRenewSession({
@@ -470,17 +473,35 @@ export function createSessionService({
     const sleep = loginOptions?.sleep ?? defaultSleep
     const openUrl = loginOptions?.openUrl ?? (url => openExternal(url, { spawn: loginOptions?.openSpawn }))
     const clock = () => (typeof loginOptions?.now === 'function' ? loginOptions.now() : now())
+    // Discovery and the device-code request share one deadline that ends before
+    // the RPC ceiling, so an unreachable auth.x.ai reports its own cause here
+    // instead of losing the race to a generic "RPC timed out".
+    const requestedStartMs = loginOptions?.startTimeoutMs ?? loginStartTimeoutMs
+    const startTimeoutMs = typeof requestedStartMs === 'number' && requestedStartMs > 0
+      ? requestedStartMs
+      : LOGIN_START_TIMEOUT_MS
+    const startSignal = loginOptions?.signal ?? timeoutSignal(startTimeoutMs)
     let endpoints
     let device
     try {
-      endpoints = loginOptions?.endpoints ?? oauthEndpoints ?? await discoverOauthEndpoints(XAI_OAUTH_ISSUER, { fetch: fetchLogin })
+      endpoints = loginOptions?.endpoints
+        ?? oauthEndpoints
+        ?? await discoverOauthEndpoints(XAI_OAUTH_ISSUER, { fetch: fetchLogin, signal: startSignal })
       device = await requestDeviceAuthorization({
         endpoint: endpoints.deviceAuthorizationEndpoint,
         fetch: fetchLogin,
+        signal: startSignal,
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not start sign-in'
-      return { ok: false, error: message, ...(await status()) }
+      const network = error?.code === 'network'
+      if (network) logger?.warn?.('Grok subscription sign-in could not start: %s', message)
+      return {
+        ok: false,
+        error: message,
+        ...(network ? { errorCode: 'network' } : {}),
+        ...(await status()),
+      }
     }
     const loginUrl = device.verificationUriComplete || device.verificationUri
     if (!isXaiHttpsUrl(loginUrl) || !device.userCode || !device.deviceCode) {

@@ -43,22 +43,87 @@ async function readOauthBody(response) {
   }
 }
 
-function timeoutSignal(ms) {
+export function timeoutSignal(ms) {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
     return AbortSignal.timeout(ms)
   }
   return undefined
 }
 
-async function postForm(url, params, fetchImpl) {
-  const response = await fetchImpl(url, {
+/**
+ * The request never got an HTTP answer: DNS, TCP, TLS, a proxy, or our own
+ * deadline. `code` is `'network'` so the panel can tell this apart from an
+ * OAuth refusal and point at the proxy setup instead.
+ */
+export class OauthNetworkError extends Error {
+  constructor(host, reason, options) {
+    super(`Cannot reach ${host} (${reason})`, options)
+    this.name = 'OauthNetworkError'
+    this.code = 'network'
+    this.host = host
+  }
+}
+
+const NETWORK_REASONS = Object.freeze({
+  UND_ERR_CONNECT_TIMEOUT: 'connection timed out',
+  ETIMEDOUT: 'connection timed out',
+  UND_ERR_HEADERS_TIMEOUT: 'no response from the server',
+  UND_ERR_BODY_TIMEOUT: 'the response stalled',
+  ECONNREFUSED: 'connection refused',
+  ECONNRESET: 'connection reset',
+  UND_ERR_SOCKET: 'connection closed',
+  EPIPE: 'connection closed',
+  ENOTFOUND: 'DNS lookup failed',
+  EAI_AGAIN: 'DNS lookup failed',
+  ENETUNREACH: 'network unreachable',
+  EHOSTUNREACH: 'host unreachable',
+})
+
+/** First Node/undici error code down the `cause` / AggregateError chain. */
+function networkCodeOf(error) {
+  let current = error
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    if (typeof current.code === 'string' && current.code) return current.code
+    current = current.cause ?? (Array.isArray(current.errors) ? current.errors[0] : undefined)
+  }
+  return undefined
+}
+
+/** Short, value-free reason for a fetch that threw. Never echoes a URL or proxy. */
+export function networkReason(error) {
+  const name = error?.name
+  if (name === 'TimeoutError' || name === 'AbortError') return 'timed out'
+  const code = networkCodeOf(error)
+  if (code && NETWORK_REASONS[code]) return NETWORK_REASONS[code]
+  if (code && /CERT|TLS|SSL/u.test(code)) return `TLS certificate rejected: ${code}`
+  return code ? `network error: ${code}` : 'network error'
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return 'the sign-in server'
+  }
+}
+
+async function fetchOrNetworkError(fetchImpl, url, init) {
+  try {
+    return await fetchImpl(url, init)
+  } catch (error) {
+    throw new OauthNetworkError(hostOf(url), networkReason(error), { cause: error })
+  }
+}
+
+async function postForm(url, params, fetchImpl, signal) {
+  const response = await fetchOrNetworkError(fetchImpl, url, {
     method: 'POST',
     headers: {
       accept: 'application/json',
       'content-type': 'application/x-www-form-urlencoded',
     },
     body: new URLSearchParams(params).toString(),
-    signal: timeoutSignal(CLI_REFRESH_TIMEOUT_MS),
+    signal: signal ?? timeoutSignal(CLI_REFRESH_TIMEOUT_MS),
   })
   const body = await readOauthBody(response)
   return { status: typeof response.status === 'number' ? response.status : 0, body }
@@ -107,15 +172,20 @@ export function fallbackOauthEndpoints(issuer = XAI_OAUTH_ISSUER) {
  * Read the device and token endpoints from the issuer's discovery document.
  * A failed or mismatched document falls back to the documented paths on the
  * same issuer; it never follows an endpoint on another origin.
+ *
+ * A request that gets no HTTP answer at all throws `OauthNetworkError`
+ * instead: every fallback endpoint is on the same host, so trying them would
+ * only spend the caller's deadline a second time before failing the same way.
  */
 export async function discoverOauthEndpoints(issuer = XAI_OAUTH_ISSUER, options = {}) {
   const fetchImpl = options.fetch ?? fetch
   const base = String(issuer).replace(/\/+$/u, '')
+  const url = `${base}/.well-known/openid-configuration`
+  const response = await fetchOrNetworkError(fetchImpl, url, {
+    headers: { accept: 'application/json' },
+    signal: options.signal ?? timeoutSignal(CLI_REFRESH_TIMEOUT_MS),
+  })
   try {
-    const response = await fetchImpl(`${base}/.well-known/openid-configuration`, {
-      headers: { accept: 'application/json' },
-      signal: timeoutSignal(CLI_REFRESH_TIMEOUT_MS),
-    })
     const body = await readOauthBody(response)
     const status = typeof response.status === 'number' ? response.status : 0
     if (status < 200 || status >= 300) throw new Error(`OIDC discovery failed (HTTP ${status})`)
@@ -169,7 +239,7 @@ export async function requestDeviceAuthorization(options = {}) {
   const { status, body } = await postForm(endpoint, {
     client_id: clientId,
     scope: scopes,
-  }, fetchImpl)
+  }, fetchImpl, options.signal)
   if (body?.error || status < 200 || status >= 300) {
     throw new Error(`Could not start device sign-in: ${oauthError(body, status)}`)
   }

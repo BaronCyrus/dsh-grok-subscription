@@ -86,9 +86,12 @@ export const CREDENTIALS_IO_TIMEOUT_MS = 1_500
 /** Host-side hard timeout for each Grok subscription RPC handler. */
 export const RPC_HANDLER_TIMEOUT_MS = 8_000
 /**
- * How long the sign-in RPC may wait for the device-code endpoint before the
- * panel answers without a link. Polling continues in the background either way.
+ * One deadline for OIDC discovery plus the device-code request when sign-in
+ * starts. It must end before LOGIN_HANDLER_TIMEOUT_MS, with room for the
+ * status read that follows, so an unreachable auth.x.ai is reported as such
+ * rather than as the RPC timing out. undici gives up on a TCP connect after
+ * 10s, so a blocked host fails here first.
  */
-export const LOGIN_START_TIMEOUT_MS = 10_000
+export const LOGIN_START_TIMEOUT_MS = 15_000
 /** Login endpoints answer as soon as the URL is known, so one ceiling covers start + sync. */
 export const LOGIN_HANDLER_TIMEOUT_MS = 20_000

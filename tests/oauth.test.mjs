@@ -5,6 +5,8 @@ import {
   exchangeDeviceCode,
   fallbackOauthEndpoints,
   isXaiHttpsUrl,
+  networkReason,
+  OauthNetworkError,
   refreshOauthToken,
   requestDeviceAuthorization,
 } from '../src/oauth.js'
@@ -33,6 +35,66 @@ test('discovery falls back without echoing a non-JSON body', async () => {
     fetch: async () => jsonResponse(503, '<html>private-upstream-detail</html>', 'text/html'),
   })
   assert.deepEqual(endpoints, fallbackOauthEndpoints('https://auth.x.ai'))
+})
+
+/** What undici's fetch throws when the TCP connect never completes. */
+function fetchFailed(code, detail = 'connect failed') {
+  return new TypeError('fetch failed', { cause: Object.assign(new Error(detail), { code }) })
+}
+
+test('discovery reports an unreachable issuer instead of retrying the same host', async () => {
+  let calls = 0
+  await assert.rejects(
+    () => discoverOauthEndpoints('https://auth.x.ai', {
+      fetch: async () => {
+        calls += 1
+        throw fetchFailed('UND_ERR_CONNECT_TIMEOUT', 'Connect Timeout Error')
+      },
+    }),
+    error => {
+      assert.ok(error instanceof OauthNetworkError)
+      assert.equal(error.code, 'network')
+      assert.equal(error.message, 'Cannot reach auth.x.ai (connection timed out)')
+      return true
+    },
+  )
+  assert.equal(calls, 1)
+})
+
+test('network reasons name the failure without echoing addresses', () => {
+  const timeout = new Error('The operation was aborted due to timeout')
+  timeout.name = 'TimeoutError'
+  assert.equal(networkReason(timeout), 'timed out')
+  const refused = new TypeError('fetch failed', {
+    cause: Object.assign(new AggregateError([
+      Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7890'), { code: 'ECONNREFUSED' }),
+    ], 'connect failed'), { code: undefined }),
+  })
+  assert.equal(networkReason(refused), 'connection refused')
+  assert.equal(networkReason(fetchFailed('ENOTFOUND', 'getaddrinfo ENOTFOUND auth.x.ai')), 'DNS lookup failed')
+  assert.equal(networkReason(fetchFailed('DEPTH_ZERO_SELF_SIGNED_CERT')), 'TLS certificate rejected: DEPTH_ZERO_SELF_SIGNED_CERT')
+  assert.equal(networkReason(new TypeError('fetch failed')), 'network error')
+  assert.equal(networkReason(refused).includes('7890'), false)
+})
+
+test('the device-code request honors the caller deadline', async () => {
+  const controller = new AbortController()
+  let seen
+  const pending = requestDeviceAuthorization({
+    endpoint: 'https://auth.x.ai/oauth2/device/code',
+    signal: controller.signal,
+    fetch: (_url, init) => new Promise((_, reject) => {
+      seen = init.signal
+      init.signal.addEventListener('abort', () => reject(init.signal.reason))
+    }),
+  })
+  controller.abort(Object.assign(new Error('deadline'), { name: 'TimeoutError' }))
+  await assert.rejects(pending, error => {
+    assert.equal(error.code, 'network')
+    assert.equal(error.message, 'Cannot reach auth.x.ai (timed out)')
+    return true
+  })
+  assert.equal(seen, controller.signal)
 })
 
 test('discovery uses same-origin endpoints and ignores a mismatched issuer', async () => {

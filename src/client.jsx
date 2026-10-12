@@ -342,6 +342,8 @@ export function GrokSubscriptionSection({ rpc, t }) {
   const [busy, setBusy] = useState('')
   const [usageBusy, setUsageBusy] = useState(false)
   const [error, setError] = useState('')
+  /** The last sign-in never reached auth.x.ai: explain the proxy setup under the error. */
+  const [unreachable, setUnreachable] = useState(false)
   const [notice, setNotice] = useState('')
   const [status, setStatus] = useState(undefined)
   /** Device-code sign-in is in flight; the browser round trip owns the rest. */
@@ -437,6 +439,7 @@ export function GrokSubscriptionSection({ rpc, t }) {
       setBusy(endpoint)
     }
     setError('')
+    setUnreachable(false)
     setNotice('')
     let value
     try {
@@ -449,9 +452,10 @@ export function GrokSubscriptionSection({ rpc, t }) {
       if (value?.ok === false && value.error) {
         setNotice('')
         setError(value.error)
+        if (isLogin && value.errorCode === 'network') setUnreachable(true)
       } else if (value?.pending === true) {
         // The device-code grant is waiting on the browser; the panel polls until the session lands.
-        setLoginPending({ url: value.loginUrl, code: value.userCode, warning: value.warning })
+        setLoginPending({ url: value.loginUrl, code: value.userCode })
         setNotice('')
       } else if (value?.ok !== false) {
         const successKey = {
@@ -468,8 +472,11 @@ export function GrokSubscriptionSection({ rpc, t }) {
         }
       }
     } catch (item) {
+      const message = item instanceof Error ? item.message : String(item)
       setNotice('')
-      setError(item instanceof Error ? item.message : String(item))
+      setError(message)
+      // A sign-in that outlived its RPC almost always never reached auth.x.ai.
+      if (isLogin && /timed out/iu.test(message)) setUnreachable(true)
     } finally {
       if (isUsageRefresh) setUsageBusy(false)
       else setBusy('')
@@ -520,9 +527,9 @@ export function GrokSubscriptionSection({ rpc, t }) {
               : null}
           </p>
         ) : null}
-        {loginPending?.warning ? <p className="gsStatus gsStatus--warn">{t('loginNoUrl')}</p> : null}
         {notice ? <p className="gsStatus gsStatus--ok">{notice}</p> : null}
         {error ? <p className="gsStatus gsStatus--error">{t('error')}: {error}</p> : null}
+        {error && unreachable ? <p className="gsStatus gsStatus--warn">{t('loginUnreachable')}</p> : null}
         <DiagnosticsRows diagnostics={status?.diagnostics} t={t} />
         {status?.diagnostics && !status.diagnostics.imageInput
           ? <p className="gsHint">{t('adapterHint')}</p>
