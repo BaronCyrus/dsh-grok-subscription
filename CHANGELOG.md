@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.0.9 — 2026-10-18
 
 - Fix **other plugins failing to install for up to 24 hours after Update plugin**. The button ran `pnpm add --config.minimumReleaseAge=0`, which switched pnpm's release-age policy off for that one install, so a just-published version was never recorded as an exception. pnpm then refused every later plugin install in the profile with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` until that version was 24 hours old. The button now installs under the profile's own policy: by default pnpm installs the exact version at once and adds it to `minimumReleaseAgeExclude`; under a stricter policy the button shows when the update can run instead of failing.
 - The manual install commands in the README and the guide drop `--config.minimumReleaseAge=0` for the same reason. Users on 2.0.8 or earlier should install the new version once by its exact version on the Plugins page; the old button still skips the check.
+- No model-routing, image-input, quota, or dependency changes. Install `dsh-grok-subscription@2.0.9` on the Plugins page, then fully restart DSH.
 
 ## 2.0.8 — 2026-10-12
 
