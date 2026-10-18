@@ -67,7 +67,7 @@ If the UI install fails (an unusual profile directory, say), the equivalent runs
 
 ```sh
 cd "$HOME/.dsh/profiles/desktop"    # Windows: cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add --save-exact --config.minimumReleaseAge=0 dsh-grok-subscription@2.0.8
+pnpm add --save-exact dsh-grok-subscription@2.0.8
 ```
 
 `dsh plugin --profile desktop …` is refused: the Electron application owns that profile exclusively. Sign-in and troubleshooting are in the [full user guide](docs/guide.en.md).
@@ -118,6 +118,8 @@ Quick links: [Sign-in and credentials](docs/guide.en.md#sign-in-and-credentials)
 ## Update and uninstall
 
 **Update:** put `dsh-grok-subscription` (or `dsh-grok-subscription@version`) into the **Settings → Plugins** install field again to install over the current copy; the plugin's own page also has a version card and an **Update plugin** button. Then **quit and restart the desktop app completely**.
+
+**Update plugin** keeps the release-age policy of DSH's bundled pnpm: by default it updates at once and pnpm records the version in the profile's `minimumReleaseAgeExclude`; under a stricter pnpm policy the button says when the update can run. **When upgrading from 2.0.8 or earlier**, install the exact version once in **Settings → Plugins** (for example `dsh-grok-subscription@2.0.9`) instead of clicking **Update plugin** in the old settings page: the old button skips the cooldown check, and for a version less than 24 hours old the profile then refuses other plugin installs for a while.
 
 The desktop app owns its `desktop` profile exclusively, so `dsh plugin --profile desktop …` is refused there. The desktop **Update plugin** button therefore installs the exact version inside that profile directory with DSH's own bundled pnpm; before `1.1.1` that button always failed in the desktop app. Manual steps: [Updates and sign-out](docs/guide.en.md#updates-and-sign-out).
 

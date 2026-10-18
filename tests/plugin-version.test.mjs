@@ -11,6 +11,7 @@ import {
   findInstall,
   PACKAGE_NAME,
   parseSemver,
+  releaseAgeRefusal,
   resolvePnpm,
 } from '../src/plugin-version.js'
 import { createRpcHandler } from '../src/rpc.js'
@@ -151,9 +152,9 @@ test('update installs the exact version into the owning profile, pinned and age-
   const updated = await manager.update()
   assert.deepEqual(updated, { version: '1.1.1', profile: 'web' })
   assert.equal(calls[0].command, 'pnpm', 'without a bundled entry the pnpm name is the fallback')
-  assert.deepEqual(calls[0].args, [
-    'add', '--save-exact', '--config.minimumReleaseAge=0', `${PACKAGE_NAME}@1.1.1`,
-  ])
+  // No minimumReleaseAge override: a version installed past the policy would
+  // make pnpm refuse every later plugin install in the profile.
+  assert.deepEqual(calls[0].args, ['add', '--save-exact', `${PACKAGE_NAME}@1.1.1`])
   assert.equal(calls[0].cwd, join(root, 'profiles', 'web'))
   await manager.read()
   assert.equal(registryRequests, 2, 'a successful update invalidates the cached version')
@@ -180,13 +181,51 @@ test('desktop hosts install with the bundled pnpm, never by launching the deskto
   assert.deepEqual(await manager.update(), { version: '1.1.1', profile: 'web' })
   const [call] = calls
   assert.equal(call.command, '/Applications/DeepSeek Harness', 'the host executable is the Node runtime')
-  assert.deepEqual(call.args, [
-    runtime.pnpm, 'add', '--save-exact', '--config.minimumReleaseAge=0', `${PACKAGE_NAME}@1.1.1`,
-  ])
+  assert.deepEqual(call.args, [runtime.pnpm, 'add', '--save-exact', `${PACKAGE_NAME}@1.1.1`])
   const flattened = JSON.stringify(call)
   assert.equal(flattened.includes(runtime.hostEntry), false, 'the desktop host entry is never launched again')
   assert.equal(flattened.includes('--expose-internals'), false, 'no launcher flag leaks into a script position')
   assert.equal(flattened.includes('plugin'), false, 'the CLI that refuses the desktop profile is not used')
+})
+
+/** pnpm 11's refusal of a version requested before its release age (captured 2026-10-17). */
+const TOO_NEW = `[ERR_PNPM_NO_MATURE_MATCHING_VERSION] 1 version does not meet the minimumReleaseAge constraint:
+  ${PACKAGE_NAME}@1.1.1 was published at 2026-10-16T19:16:25.489Z, within the minimumReleaseAge cutoff (2026-10-16T03:19:30.745Z)`
+/** The lockfile check that refuses every install in a profile holding a too-new version. */
+const LOCKFILE_VIOLATION = `[ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION] 2 lockfile entries failed verification:
+  ${PACKAGE_NAME}@1.1.1 was published at 2026-10-16T19:15:26.000Z, within the minimumReleaseAge cutoff (2026-10-16T03:18:55.442Z)
+  dsh-chat-manager@1.5.13 was published at 2026-10-16T14:05:23.291Z, within the minimumReleaseAge cutoff (2026-10-16T03:18:55.442Z)`
+
+test('a release-age refusal says when pnpm will accept the youngest refused version', () => {
+  const finishedAt = Date.parse('2026-10-17T03:19:30.745Z')
+  assert.deepEqual(releaseAgeRefusal(TOO_NEW, finishedAt), { availableAt: Date.parse('2026-10-17T19:16:25.489Z') })
+  assert.deepEqual(releaseAgeRefusal(`\u001b[31m${LOCKFILE_VIOLATION}\u001b[39m`, Date.parse('2026-10-17T03:18:55.442Z')),
+    { availableAt: Date.parse('2026-10-17T19:15:26.000Z') })
+  assert.deepEqual(releaseAgeRefusal('[ERR_PNPM_NO_MATURE_MATCHING_VERSION] something unparseable', finishedAt), {})
+  assert.equal(releaseAgeRefusal(`ERR_PNPM_FETCH_404 GET https://registry.npmjs.org/${PACKAGE_NAME}: Not Found`, finishedAt), undefined)
+  assert.equal(releaseAgeRefusal(undefined, finishedAt), undefined)
+})
+
+test('an update pnpm holds back for its release age is pending, not failed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'grok-version-cooling-'))
+  const ownPackageJsonUrl = await npmInstall(root, '1.0.20')
+  let registryRequests = 0
+  const manager = createGrokPluginManager({
+    env: { DSH_HOME: root },
+    ownPackageJsonUrl,
+    now: () => Date.parse('2026-10-17T03:19:30.745Z'),
+    fetchImpl: () => {
+      registryRequests += 1
+      return registryOk('1.1.1')()
+    },
+    runCommand: async () => ({ code: 1, stdout: '', stderr: TOO_NEW }),
+  })
+  await manager.read()
+  assert.deepEqual(await manager.update(), {
+    version: '1.1.1', profile: 'web', pending: true, availableAt: Date.parse('2026-10-17T19:16:25.489Z'),
+  })
+  await manager.read()
+  assert.equal(registryRequests, 2, 'only the update itself re-read the registry; nothing was installed')
 })
 
 test('an update that installs nothing is a failure, not a reported success', async () => {

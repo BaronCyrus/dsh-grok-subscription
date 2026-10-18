@@ -11,6 +11,13 @@ Bug reports, focused fixes, and compatibility updates are welcome.
   or raw subscription responses belong in the repository, tests, or issues.
 - Reuse DSH's native model, settings, tool, and plugin-lifecycle contracts
   instead of introducing a parallel subsystem.
+- Keep the in-plugin update under the profile's own pnpm release-age policy.
+  Never pass `--config.minimumReleaseAge` or edit `minimumReleaseAgeExclude`
+  from the plugin or in user instructions. A version installed past the policy
+  stays in the profile's lockfile, and pnpm then refuses every later plugin
+  install there until the version is 24 hours old. pnpm records an exact
+  version it accepts early itself; a version it holds back is reported as
+  pending.
 
 ## Local verification
 

@@ -67,7 +67,7 @@
 
 ```sh
 cd "$HOME/.dsh/profiles/desktop"    # Windows: cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add --save-exact --config.minimumReleaseAge=0 dsh-grok-subscription@2.0.8
+pnpm add --save-exact dsh-grok-subscription@2.0.8
 ```
 
 `dsh plugin --profile desktop …` 会被拒绝：桌面版 profile 由 Electron 应用独占。登录方式与故障排查见 [完整使用指南](docs/guide.zh-CN.md)。
@@ -118,6 +118,8 @@ pnpm add --save-exact --config.minimumReleaseAge=0 dsh-grok-subscription@2.0.8
 ## 更新与卸载
 
 **更新：** 在 **设置 → 插件** 的安装框里重新填入 `dsh-grok-subscription`（或 `dsh-grok-subscription@版本`）安装即可覆盖；插件自己的设置页也有版本卡片与「更新插件」按钮。完成后**完全退出并重启桌面应用**。
+
+「更新插件」遵守 DSH 自带 pnpm 的发布冷却策略：默认情况下直接更新，由 pnpm 自动把这个版本记进 profile 的 `minimumReleaseAgeExclude`；如果你的 pnpm 配了更严格的策略，按钮会提示什么时候可以更新。**从 2.0.8 或更早版本升级时**，请在 **设置 → 插件** 填写精确版本（例如 `dsh-grok-subscription@2.0.9`）安装一次，不要点旧版设置页里的「更新插件」：旧按钮会跳过冷却检查，版本发布不满 24 小时时，这个 profile 会暂时装不了其他插件。
 
 桌面版由 Electron 应用独占 `desktop` profile，`dsh plugin --profile desktop …` 会被直接拒绝，因此桌面版的「更新插件」由插件在该 profile 目录中用 DSH 自带的 pnpm 安装精确版本；`1.1.1` 之前该按钮在桌面版必然失败，手动步骤见[更新与登出](docs/guide.zh-CN.md#更新与登出)。
 

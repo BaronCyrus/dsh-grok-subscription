@@ -16,7 +16,7 @@ If the UI install fails (an unusual profile directory, say), the equivalent runs
 
 ```sh
 cd "$HOME/.dsh/profiles/desktop"    # Windows: cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add --save-exact --config.minimumReleaseAge=0 dsh-grok-subscription@2.0.8
+pnpm add --save-exact dsh-grok-subscription@2.0.8
 ```
 
 `dsh plugin --profile desktop …` is refused: the Electron application owns that profile exclusively.
@@ -93,11 +93,13 @@ For prefix caching, the plugin pins one stable `prompt_cache_key` per DSH sessio
 
 **Update:** put `dsh-grok-subscription` (or `dsh-grok-subscription@version`) into the **Settings → Plugins** install field again to install over the current copy; the plugin's own page also has a version card and an **Update plugin** button. Then **quit and restart the desktop app completely**.
 
+**Update plugin** keeps the release-age policy of DSH's bundled pnpm: by default it updates at once and pnpm records the version in the profile's `minimumReleaseAgeExclude`; under a stricter pnpm policy the button says when the update can run. **When upgrading from 2.0.8 or earlier**, install the exact version once in **Settings → Plugins** (for example `dsh-grok-subscription@2.0.9`) instead of clicking **Update plugin** in the old settings page: the old button skips the cooldown check, and for a version less than 24 hours old the profile then refuses other plugin installs for a while.
+
 In the desktop app the `desktop` profile is owned exclusively by the Electron application, and `dsh plugin --profile desktop …` is refused outright (`profile "desktop" is managed exclusively by the Electron application`), so the desktop app can only be updated by the plugin itself. From 1.1.1 the **Update plugin** button installs the exact version inside that profile directory with DSH's own bundled pnpm. If you are still on an older version and the button reports an error, run the equivalent by hand (pnpm ≥ 11):
 
 ```sh
 cd "$HOME/.dsh/profiles/desktop"    # Windows: cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add --save-exact --config.minimumReleaseAge=0 dsh-grok-subscription@2.0.8
+pnpm add --save-exact dsh-grok-subscription@2.0.8
 ```
 
 Then quit and restart the desktop app completely. After a successful update the profile's `package.json` dependency should show the target version while its `dsh.profile.bundles` entry is unchanged. Refreshing the browser is not enough: without a Host restart the old version keeps loading.
