@@ -6,9 +6,9 @@
 
 ## 安装与兼容性
 
-需要 DeepSeek Harness 桌面版，以及当前具有 Grok Build 使用资格的订阅账号。不需要安装 grok 命令。插件的 Node.js 要求为 `^22.19.0 || >=24.0.0`，DSH peer 声明以 [package.json](../package.json) 为准；其中 DSH 依赖使用 `>=0.1.5-rc.2 <0.3.0-0`，覆盖 0.1 与 0.2 全线。声明范围不等于所有版本都已经过实机验证。
+需要 DeepSeek Harness 桌面版，以及当前具有 Grok Build 使用资格的订阅账号。不需要安装 grok 命令。插件的 Node.js 要求为 `^22.19.0 || >=24.0.0`，DSH peer 声明以 [package.json](../package.json) 为准；其中 DSH 依赖使用 `>=0.1.5-rc.2 <0.5.0-0`，覆盖 0.1 至 0.4 全线。声明范围不等于所有版本都已经过实机验证。
 
-**安装：** 在桌面版打开 **设置 → 插件**，在安装输入框里填入包名 `dsh-grok-subscription` 并安装，然后**完全退出并重启桌面应用**。仅刷新页面不会重新加载 Host 中的适配器。需要可重复安装时，填入完整的 `包名@版本`，例如 `dsh-grok-subscription@2.0.9`。
+**安装：** 在桌面版打开 **设置 → 插件**，在安装输入框里填入包名 `dsh-grok-subscription` 并安装，然后**完全退出并重启桌面应用**。仅刷新页面不会重新加载 Host 中的适配器。需要可重复安装时，填入完整的 `包名@版本`，例如 `dsh-grok-subscription@2.0.10`。
 
 **插件依赖宿主自带的 pi-ai 适配器。** 从 2.0.0 起，`grok-build` 路由完全由宿主的 `@deepseek-ai/dsh-llm-pi-ai` / `@earendil-works/pi-ai` 服务；DSH 的任何安装方式都带有它们（`@deepseek-ai/dsh` → `dsh-base` → `dsh-llm-pi-ai`，且 `llm-pi-ai` 行无条件挂载）。这两个包无法从 DSH 安装目录解析时，插件不会注册任何路由，设置页的「运行通路」显示**不可用**。
 
@@ -16,7 +16,7 @@
 
 ```sh
 cd "$HOME/.dsh/profiles/desktop"    # Windows: cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add --save-exact dsh-grok-subscription@2.0.9
+pnpm add --save-exact dsh-grok-subscription@2.0.10
 ```
 
 `dsh plugin --profile desktop …` 会被直接拒绝：桌面版 profile 由 Electron 应用独占。
@@ -93,13 +93,13 @@ grok-4.6
 
 **更新：** 在 **设置 → 插件** 的安装框里重新填入 `dsh-grok-subscription`（或 `dsh-grok-subscription@版本`）安装即可覆盖；插件自己的设置页也有版本卡片与「更新插件」按钮。完成后**完全退出并重启桌面应用**。
 
-「更新插件」遵守 DSH 自带 pnpm 的发布冷却策略：默认情况下直接更新，由 pnpm 自动把这个版本记进 profile 的 `minimumReleaseAgeExclude`；如果你的 pnpm 配了更严格的策略，按钮会提示什么时候可以更新。**从 2.0.8 或更早版本升级时**，请在 **设置 → 插件** 填写精确版本（例如 `dsh-grok-subscription@2.0.9`）安装一次，不要点旧版设置页里的「更新插件」：旧按钮会跳过冷却检查，版本发布不满 24 小时时，这个 profile 会暂时装不了其他插件。
+「更新插件」遵守 DSH 自带 pnpm 的发布冷却策略：默认情况下直接更新，由 pnpm 自动把这个版本记进 profile 的 `minimumReleaseAgeExclude`；如果你的 pnpm 配了更严格的策略，按钮会提示什么时候可以更新。**从 2.0.8 或更早版本升级时**，请在 **设置 → 插件** 填写精确版本（例如 `dsh-grok-subscription@2.0.10`）安装一次，不要点旧版设置页里的「更新插件」：旧按钮会跳过冷却检查，版本发布不满 24 小时时，这个 profile 会暂时装不了其他插件。
 
 桌面版的 `desktop` profile 由 Electron 应用独占，`dsh plugin --profile desktop …` 会被直接拒绝（`profile "desktop" is managed exclusively by the Electron application`），因此桌面版的更新由插件在该 profile 目录中用 DSH 自带的 pnpm 安装精确版本。1.1.1 之前插件自己的按钮在桌面版必然失败；界面安装失败时也可以在终端手动执行（pnpm 需 ≥ 11）：
 
 ```sh
 cd "$HOME/.dsh/profiles/desktop"    # Windows: cd "$env:USERPROFILE\.dsh\profiles\desktop"
-pnpm add --save-exact dsh-grok-subscription@2.0.9
+pnpm add --save-exact dsh-grok-subscription@2.0.10
 ```
 
 然后完全退出并重启桌面版。更新成功后该 profile 的 `package.json` 里依赖应变为目标版本，`dsh.profile.bundles` 条目保持不变。仅刷新网页不够：Host 未重启时仍会加载旧版本。

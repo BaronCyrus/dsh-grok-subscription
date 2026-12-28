@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.10 — 2026-12-28
+
+- Support **DSH 0.3 and 0.4**. The DSH peer range was `>=0.1.5-rc.2 <0.3.0-0`, so DSH 0.3.0-rc.5 and 0.4.0-rc.1 refused to install 2.0.9 and skipped it at startup. Each DSH peer now uses `>=0.1.5-rc.2 <0.5.0-0`, covering the 0.1 through 0.4 lines; 0.5 prereleases stay refused until they are verified. Previously supported hosts stay in range.
+- No plugin code changes. On DSH 0.3.0-rc.5 and 0.4.0-rc.1 (both bundling pi-ai 1.12.0) the plugin loads, registers the `grok-build` route through the host pi-ai adapter, and answers its Settings RPC. The request-body checks still see `include: ["reasoning.encrypted_content"]` and the session `prompt_cache_key` with pi-ai 1.12.0 and 0.87.1.
+- No model-routing, image-input, quota, or dependency changes. Install `dsh-grok-subscription@2.0.10` on the Plugins page, then fully restart DSH.
+
 ## 2.0.9 — 2026-10-18
 
 - Fix **other plugins failing to install for up to 24 hours after Update plugin**. The button ran `pnpm add --config.minimumReleaseAge=0`, which switched pnpm's release-age policy off for that one install, so a just-published version was never recorded as an exception. pnpm then refused every later plugin install in the profile with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` until that version was 24 hours old. The button now installs under the profile's own policy: by default pnpm installs the exact version at once and adds it to `minimumReleaseAgeExclude`; under a stricter policy the button shows when the update can run instead of failing.
